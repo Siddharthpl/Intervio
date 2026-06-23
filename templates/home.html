@@ -16,6 +16,11 @@
     <div class="container">
 
         <h1>🚀 PlacementAI</h1>
+        <div class="mb-3">
+            <a href="{% url 'dashboard' %}" class="dashboard-btn">
+                🏠 Back to Dashboard
+            </a>
+        </div>
 
         <form method="POST">
 
@@ -47,6 +52,9 @@
 
             <textarea name="answer" rows="8" cols="80" placeholder="Write your answer here..."></textarea>
 
+            <!-- Keep selected topic while evaluating -->
+            <input type="hidden" name="topic" value="{{ topic }}">
+
             <br><br>
 
             <button type="submit" name="action" value="evaluate">
@@ -58,6 +66,24 @@
             {% if feedback %}
 
             <hr>
+
+            <!-- Back To Dashboard Button -->
+            <div style="margin-bottom:20px;">
+
+                <a href="/accounts/dashboard/" style="
+                            text-decoration:none;
+                            padding:10px 20px;
+                            border:1px solid #ccc;
+                            border-radius:8px;
+                            color:#333;
+                            background:#f8f9fa;
+                            display:inline-block;
+                            font-weight:600;
+                        ">
+                    ← Back to Dashboard
+                </a>
+
+            </div>
 
             <h2>🤖 AI Feedback</h2>
 

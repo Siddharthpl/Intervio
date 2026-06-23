@@ -1,3 +1,9 @@
 from django.contrib import admin
 
-# Register your models here.
+from .models import (
+    InterviewResult,
+    MockInterviewResult
+)
+
+admin.site.register(InterviewResult)
+admin.site.register(MockInterviewResult)

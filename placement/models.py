@@ -23,3 +23,32 @@ class InterviewResult(models.Model):
 
     def __str__(self):
         return f"{self.user.username} - {self.topic}"
+class MockInterviewResult(models.Model):
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE
+    )
+
+    role = models.CharField(
+        max_length=100
+    )
+
+    skills = models.TextField()
+
+    difficulty = models.CharField(
+        max_length=50
+    )
+
+    score = models.IntegerField()
+
+    readiness = models.IntegerField()
+
+    feedback = models.TextField()
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    def __str__(self):
+        return f"{self.user.username} - {self.role}"

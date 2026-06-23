@@ -2,8 +2,9 @@ from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.db.models import Avg, Max
 
-import google.generativeai as genai
 from dotenv import load_dotenv
+from groq import Groq
+
 import os
 import re
 
@@ -12,21 +13,30 @@ from placement.models import InterviewResult
 # Load Environment Variables
 load_dotenv()
 
-# Configure Gemini
-genai.configure(
-    api_key=os.getenv("GEMINI_API_KEY")
+# Configure Groq
+client = Groq(
+    api_key=os.getenv("GROQ_API_KEY")
 )
 
-model = genai.GenerativeModel("gemini-2.5-flash")
+
+def ask_groq(prompt):
+    response = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ]
+    )
+
+    return response.choices[0].message.content
 
 
 # ==========================
 # HOME PAGE
 # ==========================
 def home(request):
-
-    # if request.user.is_authenticated:
-    #     return redirect('/accounts/dashboard/')
 
     questions = ""
     feedback = ""
@@ -51,16 +61,15 @@ Rules:
 - Number the questions from 1 to 5.
 """
 
-                response = model.generate_content(prompt)
-                questions = response.text
+                questions = ask_groq(prompt)
 
             except Exception as e:
 
-                 print("Gemini Error:", e)
+                print("GENERATION ERROR =", e)
 
-                 questions = (
+                questions = (
                     "Unable to generate questions right now."
-                    )
+                )
 
         # Evaluate Answer
         elif action == "evaluate":
@@ -92,9 +101,7 @@ Suggestions:
 - point 2
 """
 
-                response = model.generate_content(prompt)
-
-                feedback = response.text
+                feedback = ask_groq(prompt)
 
                 match = re.search(
                     r"Score:\s*(\d+)",
@@ -107,6 +114,9 @@ Suggestions:
 
                 if request.user.is_authenticated:
 
+                    print("TOPIC =", topic)
+                    print("SCORE =", score)
+
                     InterviewResult.objects.create(
                         user=request.user,
                         topic=topic,
@@ -114,7 +124,9 @@ Suggestions:
                         feedback=feedback
                     )
 
-            except Exception:
+            except Exception as e:
+
+                print("EVALUATION ERROR =", e)
 
                 feedback = (
                     "Unable to evaluate answer right now."
@@ -125,7 +137,8 @@ Suggestions:
         "home.html",
         {
             "questions": questions,
-            "feedback": feedback
+            "feedback": feedback,
+            "topic": topic if request.method == "POST" else "",
         }
     )
 
@@ -181,14 +194,14 @@ Question:
 
         try:
 
-            response = model.generate_content(prompt)
+            answer = ask_groq(prompt)
 
-            answer = response.text
+        except Exception as e:
 
-        except Exception:
+            print("DOUBT ERROR =", e)
 
             answer = (
-                "Unable to generate answer right now."
+                "Unable to answer right now."
             )
 
     return render(
@@ -199,7 +212,6 @@ Question:
         }
     )
 
-
 # ==========================
 # MOCK INTERVIEW
 # ==========================
@@ -207,42 +219,322 @@ Question:
 def mock_interview(request):
 
     question = ""
+    feedback = ""
 
     if request.method == "POST":
 
-        topic = request.POST.get("topic")
+        action = request.POST.get("action")
 
-        prompt = f"""
-Generate ONE interview question for a fresher on {topic}.
+        # ==========================
+        # START INTERVIEW
+        # ==========================
+        if action == "start":
+
+            role = request.POST.get("role")
+            difficulty = request.POST.get("difficulty")
+            skills = request.POST.getlist("skills")
+
+            try:
+
+                skills_text = ", ".join(skills)
+
+                prompt = f"""
+You are an expert technical interviewer.
+
+Role:
+{role}
+
+Skills:
+{skills_text}
+
+Difficulty:
+{difficulty}
+
+Generate EXACTLY 10 UNIQUE interview questions.
 
 Rules:
-- Only return the question.
-- No answer.
-- No explanation.
+1. Questions must come ONLY from selected skills.
+2. No repeated questions.
+3. Difficulty must match {difficulty}.
+4. Number questions from 1 to 10.
+5. Return only questions.
 """
 
-        try:
+                response = ask_groq(prompt)
 
-            response = model.generate_content(prompt)
+                questions = []
 
-            question = response.text
+                for line in response.split("\n"):
 
-        except Exception as e:
+                    line = line.strip()
 
-            question = (
-                "Gemini API quota exceeded. "
-                "Please wait and try again."
+                    if line:
+                        questions.append(line)
+
+                request.session["questions"] = questions
+                request.session["question_number"] = 1
+                request.session["total_score"] = 0
+                request.session["all_feedback"] = []
+                request.session["role"] = role
+                request.session["difficulty"] = difficulty
+                request.session["skills"] = skills
+
+                if questions:
+                    question = questions[0]
+
+            except Exception as e:
+
+                print("MOCK INTERVIEW ERROR =", e)
+
+                question = "Unable to generate questions."
+
+        # ==========================
+        # SUBMIT ANSWER
+        # ==========================
+        elif action == "submit_answer":
+
+            answer = request.POST.get("answer")
+
+            questions = request.session.get(
+                "questions",
+                []
             )
 
-            print("Gemini Error:", e)
+            question_number = request.session.get(
+                "question_number",
+                1
+            )
+
+            if not questions:
+
+                feedback = "No interview questions found."
+
+            else:
+
+                current_question = questions[
+                    question_number - 1
+                ]
+
+                try:
+
+                    evaluation_prompt = f"""
+You are an interview evaluator.
+
+Question:
+{current_question}
+
+Candidate Answer:
+{answer}
+
+Evaluate the answer.
+
+Return ONLY in this format:
+
+Score: X/10
+
+Feedback:
+2-3 lines feedback.
+"""
+
+                    evaluation = ask_groq(
+                        evaluation_prompt
+                    )
+
+                    match = re.search(
+                        r"Score:\s*(\d+)",
+                        evaluation
+                    )
+
+                    score = min(
+                        int(match.group(1)),
+                        10
+                    ) if match else 0
+
+                    total_score = request.session.get(
+                        "total_score",
+                        0
+                    )
+
+                    total_score += score
+
+                    request.session[
+                        "total_score"
+                    ] = total_score
+
+                    all_feedback = request.session.get(
+                        "all_feedback",
+                        []
+                    )
+
+                    all_feedback.append(
+                        evaluation
+                    )
+
+                    request.session[
+                        "all_feedback"
+                    ] = all_feedback
+
+                except Exception as e:
+
+                    print(
+                        "EVALUATION ERROR =",
+                        e
+                    )
+
+                # NEXT QUESTION
+                if question_number < len(questions):
+
+                    question = questions[
+                        question_number
+                    ]
+
+                    request.session[
+                        "question_number"
+                    ] = question_number + 1
+
+                else:
+
+                    final_score = request.session.get(
+                        "total_score",
+                        0
+                    )
+                    final_score_out_of_10 = round(
+                         final_score/10,
+                         1
+                    )
+                    
+                    average_score = (
+                        InterviewResult.objects.filter(
+                            user=request.user
+                        ).aggregate(
+                            Avg("score")
+                        )["score__avg"]
+                        or 0
+                    )
+
+                    show_popup = (
+                        final_score_out_of_10 > average_score
+                    )
+                    if show_popup:
+                        popup_message = (
+                                    "Great job! You scored higher than your average. 🎉"
+                                )
+                    else:
+                        popup_message = (
+                        "Keep practicing! Every interview makes you stronger. 💪"
+                    )
+                        
+                    all_feedback = request.session.get(
+                        "all_feedback",
+                        []
+                    )
+
+                    feedback = f"""
+🎉 Interview Completed!
+
+🏆 Final Score: {final_score}/100
+
+📋 Detailed Feedback
+
+==================================================
+
+{chr(10).join(all_feedback)}
+"""
+
+                    InterviewResult.objects.create(
+                        user=request.user,
+                        topic="Mock Interview",
+                        score=round(final_score/10),
+                        feedback=feedback
+                    )
+
+                    # Clear interview session data
+                    request.session.pop(
+                        "questions",
+                        None
+                    )
+
+                    request.session.pop(
+                        "question_number",
+                        None
+                    )
+
+                    request.session.pop(
+                        "total_score",
+                        None
+                    )
+
+                    request.session.pop(
+                        "all_feedback",
+                        None
+                    )
+                    request.session.pop(
+                        "role",
+                        None
+                    )
+                    request.session.pop(
+                        "difficulty",
+                        None
+                    )
+                    request.session.pop(
+                        "skills",
+                        None
+
+                    )
+
+        # ==========================
+        # PAGE REFRESH HANDLING
+        # ==========================
+        else:
+
+            questions = request.session.get(
+                "questions",
+                []
+            )
+
+            question_number = request.session.get(
+                "question_number",
+                1
+            )
+
+            if (
+                questions
+                and question_number <= len(questions)
+            ):
+
+                question = questions[
+                    question_number - 1
+                ]
 
     return render(
-        request,
-        "mock_interview.html",
-        {
-            "question": question
-        }
-    )
+    request,
+    "mock_interview.html",
+    {
+        "question": question,
+        "feedback": feedback,
+        "question_number": request.session.get(
+            "question_number",
+            1
+        ),
+        "show_popup": locals().get(
+            "show_popup",
+            False
+        ),
+        "final_score": locals().get(
+            "final_score",
+            0
+        ),
+        "average_score": locals().get(
+            "average_score",
+            0
+        ),
+        "popup_message": locals().get(
+             "popup_message",
+              ""
+        ),
+    }
+)
+
 
 
 # ==========================

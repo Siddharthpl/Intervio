@@ -241,6 +241,7 @@
                                     <tr>
                                         <th>Topic</th>
                                         <th>Score</th>
+                                        <th>Date</th>
                                     </tr>
                                 </thead>
 
@@ -251,6 +252,7 @@
                                     <tr>
                                         <td>{{ result.topic }}</td>
                                         <td>{{ result.score }}/10</td>
+                                        <td>{{ result.created_at|date:"d M Y" }}</td>
                                     </tr>
 
                                     {% empty %}
