@@ -1,0 +1,76 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PlacementAI</title>
+
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>🚀 PlacementAI</h1>
+
+        <form method="POST">
+
+            {% csrf_token %}
+
+            <label><b>Select Topic:</b></label>
+
+            <select name="topic">
+                <option value="Python">Python</option>
+                <option value="SQL">SQL</option>
+                <option value="HR">HR</option>
+            </select>
+
+            <button type="submit" name="action" value="generate">
+                Generate Questions
+            </button>
+
+            <hr>
+
+            {% if questions %}
+
+            <h2>Generated Questions</h2>
+
+            <div class="questions">
+                {{ questions|linebreaks }}
+            </div>
+
+            <h2>Your Answer</h2>
+
+            <textarea name="answer" rows="8" cols="80" placeholder="Write your answer here..."></textarea>
+
+            <br><br>
+
+            <button type="submit" name="action" value="evaluate">
+                Evaluate Answer
+            </button>
+
+            {% endif %}
+
+            {% if feedback %}
+
+            <hr>
+
+            <h2>🤖 AI Feedback</h2>
+
+            <div class="questions">
+                {{ feedback|linebreaks }}
+            </div>
+
+            {% endif %}
+
+        </form>
+
+    </div>
+
+</body>
+
+</html>
